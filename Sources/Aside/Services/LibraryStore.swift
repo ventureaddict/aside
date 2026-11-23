@@ -1,0 +1,114 @@
+import AppKit
+import CoreGraphics
+import Observation
+import AsideCore
+
+@MainActor @Observable final class LibraryStore {
+    var captures: [Capture] = []
+    var error: String?
+    var notice: String?
+    var draft: Capture?
+    var capturing = false
+    var ready = false
+    var presentLibrary: (() -> Void)?
+    let disk: LibraryDisk
+    init() {
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Aside")
+        disk = LibraryDisk(root: root)
+        do {
+            let legacyRoot = root.deletingLastPathComponent().appendingPathComponent("Unfiltered")
+            if !FileManager.default.fileExists(atPath: root.path), FileManager.default.fileExists(atPath: legacyRoot.path) {
+                try FileManager.default.copyItem(at: legacyRoot, to: root)
+            }
+            try disk.prepare(); captures = try disk.load(); ready = true
+        }
+        catch { self.error = "Your library could not be opened. Existing files have been preserved. \(error.localizedDescription)" }
+    }
+    func imageURL(_ capture: Capture) -> URL { disk.images.appendingPathComponent(capture.imageName) }
+    func save(_ capture: Capture) -> Bool {
+        guard ready else { error = "Reopen Aside after resolving the library error."; return false }
+        var updated = captures
+        if let index = updated.firstIndex(where: { $0.id == capture.id }) { updated[index] = capture }
+        else { updated.insert(capture, at: 0) }
+        do { try disk.save(updated); captures = updated; return true }
+        catch { self.error = "Could not save your thought. \(error.localizedDescription)"; return false }
+    }
+    func archive(_ capture: Capture) {
+        var changed = capture; changed.archived.toggle(); _ = save(changed)
+    }
+    func ingest(_ url: URL, source: String, reuseExisting: Bool = false) {
+        guard ready else { error = "Your library is unavailable."; return }
+        guard let image = NSImage(contentsOf: url), let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff), let png = bitmap.representation(using: .png, properties: [:]) else {
+            error = "This file could not be read as an image."; return
+        }
+        if reuseExisting, let existing = captures.first(where: { (try? Data(contentsOf: imageURL($0))) == png }) {
+            draft = existing; return
+        }
+        let item = Capture(source: source, imageName: "\(UUID().uuidString).png")
+        do { try png.write(to: imageURL(item), options: .atomic)
+            if save(item) { draft = item }
+            else { try? FileManager.default.removeItem(at: imageURL(item)) }
+        } catch { self.error = "Could not import the screenshot. \(error.localizedDescription)" }
+    }
+    func importImage() {
+        let panel = NSOpenPanel(); panel.allowedContentTypes = [.image]; panel.allowsMultipleSelection = false
+        panel.prompt = "Add screenshot"
+        if panel.runModal() == .OK, let url = panel.url { ingest(url, source: "Imported screenshot") }
+    }
+    func latestScreenshot() {
+        guard draft == nil else { presentLibrary?(); NSApp.activate(ignoringOtherApps: true); return }
+        let custom = UserDefaults.standard.string(forKey: "screenshotFolder")
+        let system = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location")
+        let path = custom ?? system ?? "~/Desktop"
+        let folder = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        do {
+            let urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles)
+            let images = urls.filter { ["png", "jpg", "jpeg", "heic", "tiff"].contains($0.pathExtension.lowercased()) }
+            guard let newest = images.max(by: { (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast < (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast }) else {
+                error = "No images found in \(folder.path). Choose your screenshots folder in Settings or import an image."; return
+            }
+            ingest(newest, source: "Screenshot folder", reuseExisting: true)
+        } catch { self.error = "Cannot read \(folder.path). Choose your screenshots folder in Settings. \(error.localizedDescription)" }
+    }
+    func captureRegion() {
+        guard draft == nil else { presentLibrary?(); NSApp.activate(ignoringOtherApps: true); return }
+        guard !capturing, ready else { return }
+        capturing = true
+        let source = NSWorkspace.shared.frontmostApplication?.localizedName ?? "Screen capture"
+        NSApp.hide(nil)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("aside-\(UUID().uuidString).png")
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); process.arguments = ["-i", "-x", "-t", "png", url.path]
+            let status: Int32 = await withCheckedContinuation { continuation in
+                process.terminationHandler = { process in continuation.resume(returning: process.terminationStatus) }
+                do { try process.run() } catch { continuation.resume(returning: -1) }
+            }
+            capturing = false
+            NSApp.unhide(nil); NSApp.activate(ignoringOtherApps: true)
+            presentLibrary?()
+            if FileManager.default.fileExists(atPath: url.path) { ingest(url, source: source); try? FileManager.default.removeItem(at: url) }
+            else if status != 0 && !CGPreflightScreenCaptureAccess() { error = "Capture did not complete. If screen access was denied, enable Aside in System Settings → Privacy & Security → Screen & System Audio Recording. You can also import a screenshot." }
+        }
+    }
+    func copyNote(_ item: Capture) {
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(item.note, forType: .string); notice = "Annotation copied"
+    }
+    func copyImage(_ item: Capture) {
+        guard let image = NSImage(contentsOf: imageURL(item)) else { error = "Screenshot file is missing."; return }
+        NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([image]); notice = "Screenshot copied"
+    }
+    func copyBundle(_ item: Capture) {
+        guard let data = try? Data(contentsOf: imageURL(item)) else { error = "Screenshot file is missing."; return }
+        let paste = NSPasteboardItem(); paste.setString(item.markdown, forType: .string); paste.setData(data, forType: .png)
+        NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([paste]); notice = "Image and context copied. Paste support depends on the destination."
+    }
+    func export(_ item: Capture) {
+        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true; panel.prompt = "Export here"
+        guard panel.runModal() == .OK, let parent = panel.url else { return }
+        let folder = parent.appendingPathComponent("Aside-\(item.createdAt.formatted(.iso8601).replacingOccurrences(of: ":", with: "-"))-\(item.id.uuidString.prefix(6))")
+        do { try disk.export(item, to: folder); NSWorkspace.shared.activateFileViewerSelecting([folder]); notice = "Exported screenshot.png and context.md" }
+        catch { self.error = "Export failed. \(error.localizedDescription)" }
+    }
+}

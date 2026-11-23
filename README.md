@@ -1,0 +1,51 @@
+# Aside
+
+A personal, local macOS screenshot notebook. Capture the thing you noticed, add the thought while it is fresh, and return to it when you have time.
+
+## Run
+
+Requires macOS 14 or newer and the Swift 6 toolchain (Xcode).
+
+```sh
+./script/build_and_run.sh
+```
+
+The Codex Run action runs the same script. The built app is `dist/Aside.app`; it is locally ad-hoc signed. Closing the library leaves the menu bar app running. Quit from the menu bar or press Command-Q.
+
+## Workflow
+
+- **Shift-Command-2**: select a screen region, then annotate it. macOS may request Screen Recording permission for capture. Escape cancels selection.
+- **Shift-Command-1**: annotate the latest image in your screenshot folder. Settings lets you choose the folder. The default is the macOS screenshot location, falling back to Desktop. This chooses the most recently modified supported image, regardless of filename. Reusing the same image reopens its existing thought.
+- **Command-I**, Import, or drag an image file into the library: add an existing screenshot.
+- Type in the focused annotation field, or use your usual Wispr Flow shortcut. **Command-Return** saves. A newly imported image is retained even if you cancel the annotation editor. Cancelling edits to an existing note discards those edits.
+- Search titles, annotations, and source app names. Archive thoughts when done; restore them from Archive.
+- Copy the screenshot or annotation separately. Copy image + context places PNG and text representations on the clipboard. The receiving app chooses which representation it accepts; it may paste only one.
+- Export bundle creates a new folder containing `screenshot.png` and `context.md`. Attach the image and paste the Markdown into Claude or another coding agent. Aside does not automatically send messages.
+
+## Storage
+
+On first launch, Aside copies an existing Unfiltered library into its new location, preserving the original.
+
+All screenshots and `library.json` live in `~/Library/Application Support/Aside/`. The app makes no network requests. Back up this folder to retain your library. An unreadable index is reported without being overwritten. Files are written atomically. There is no automatic ingestion of your screenshot folder.
+
+## Verify
+
+```sh
+swift test
+./script/build_and_run.sh --verify
+```
+
+Tests cover note/archive persistence, corrupt index protection, export contents, and failed-export cleanup. Build script also accepts `--debug`, `--logs`, and `--telemetry`.
+
+## Icon
+
+An original three-part open-corner mark inspired by the supplied reference's monochrome geometric style. Source: `Assets/AsideMark.svg`. The application and menu bar use the same geometry. Rebuild PNG and ICNS assets after changing `script/generate_icon.swift`:
+
+```sh
+swift script/generate_icon.swift Assets/Aside.iconset
+iconutil -c icns Assets/Aside.iconset -o Assets/Aside.icns
+```
+
+## Current limits
+
+No cloud, background folder watching, OCR, or direct agent integration. Shortcut combinations are currently fixed; conflicts are reported at launch. Live Wispr dictation and paste behavior in third-party chat apps require testing in those apps. Multiple library windows share the same store; avoid opening parallel editors for the same thought.

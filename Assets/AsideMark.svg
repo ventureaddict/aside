@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <g fill="currentColor">
+    <path d="M8 3H18V7H12V12L8 16Z"/>
+    <path d="M8 3H18V7H12V12L8 16Z" transform="rotate(120 16 16)"/>
+    <path d="M8 3H18V7H12V12L8 16Z" transform="rotate(240 16 16)"/>
+  </g>
+</svg>
