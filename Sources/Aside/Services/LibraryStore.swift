@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 import Observation
 import AsideCore
 
@@ -11,13 +10,17 @@ import AsideCore
     var capturing = false
     var ready = false
     var presentLibrary: (() -> Void)?
+    var presentSettings: (() -> Void)?
+    @ObservationIgnored private(set) var captureTask: Task<Void, Never>?
+    @ObservationIgnored private let screenshotCapture: any ScreenshotCapturing
     var showComposer: ((Capture) -> Void)?
     var focusComposer: (() -> Void)?
     var previewImage: ((URL) -> Void)?
     @ObservationIgnored var returnToApplication: NSRunningApplication?
     @ObservationIgnored var lastExternalApplication: NSRunningApplication?
     let disk: LibraryDisk
-    init(root suppliedRoot: URL? = nil) {
+    init(root suppliedRoot: URL? = nil, screenshotCapture: any ScreenshotCapturing = SystemScreenshotCapture()) {
+        self.screenshotCapture = screenshotCapture
         let root = suppliedRoot ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Aside")
         disk = LibraryDisk(root: root)
         do {
@@ -34,6 +37,7 @@ import AsideCore
         returnToApplication = front?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : front
     }
     func edit(_ item: Capture) {
+        guard !capturing else { notice = "Finish or cancel the current screenshot first."; return }
         guard draft == nil else { focusComposer?(); return }
         rememberReturnTarget()
         presentDraft(item)
@@ -61,6 +65,7 @@ import AsideCore
         var changed = capture; changed.archived.toggle(); _ = save(changed)
     }
     func ingest(_ url: URL, source: String, reuseExisting: Bool = false) {
+        guard !capturing else { return }
         guard draft == nil else { focusComposer?(); return }
         guard ready else { error = "Your library is unavailable."; return }
         guard let image = NSImage(contentsOf: url), let tiff = image.tiffRepresentation,
@@ -77,6 +82,7 @@ import AsideCore
         } catch { self.error = "Could not import the screenshot. \(error.localizedDescription)" }
     }
     func importImage() {
+        guard !capturing else { notice = "Finish or cancel the current screenshot first."; return }
         guard draft == nil else { focusComposer?(); return }
         rememberReturnTarget()
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.image]; panel.allowsMultipleSelection = false
@@ -84,6 +90,7 @@ import AsideCore
         if panel.runModal() == .OK, let url = panel.url { ingest(url, source: "Imported screenshot") }
     }
     func latestScreenshot() {
+        guard !capturing else { notice = "Finish or cancel the current screenshot first."; return }
         guard draft == nil else { focusComposer?(); return }
         rememberReturnTarget()
         let custom = UserDefaults.standard.string(forKey: "screenshotFolder")
@@ -103,26 +110,37 @@ import AsideCore
         guard draft == nil else { focusComposer?(); return }
         guard !capturing, ready else { return }
         capturing = true
+        error = nil
         rememberReturnTarget()
+        let wasActive = NSApp.isActive
         if returnToApplication == nil { returnToApplication = lastExternalApplication }
         let source = returnToApplication?.localizedName ?? "Screen capture"
         let visibleWindows = NSApp.windows.filter { $0.isVisible && $0.level == .normal }
         for window in visibleWindows { window.orderOut(nil) }
         returnToApplication?.activate(options: [])
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("aside-\(UUID().uuidString).png")
-        Task {
-            try? await Task.sleep(for: .milliseconds(250))
-            let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); process.arguments = ["-i", "-x", "-t", "png", url.path]
-            let status: Int32 = await withCheckedContinuation { continuation in
-                process.terminationHandler = { process in continuation.resume(returning: process.terminationStatus) }
-                do { try process.run() } catch { continuation.resume(returning: -1) }
-            }
+        captureTask = Task {
+            defer { capturing = false; try? FileManager.default.removeItem(at: url) }
+            let result = await screenshotCapture.capture(to: url)
             capturing = false
-            if FileManager.default.fileExists(atPath: url.path) { ingest(url, source: source); try? FileManager.default.removeItem(at: url) }
-            else if status == -1 || (status != 0 && !CGPreflightScreenCaptureAccess()) {
-                for window in visibleWindows { window.orderFront(nil) }
+            switch result {
+            case .captured:
+                ingest(url, source: source)
+                if draft == nil { restoreAfterCapture(visibleWindows, activate: wasActive); presentLibrary?() }
+            case .cancelled:
+                restoreAfterCapture(visibleWindows, activate: wasActive)
+            case .failed(let message):
+                restoreAfterCapture(visibleWindows, activate: wasActive)
+                error = message
                 presentLibrary?()
-                error = "Capture did not complete. If screen access was denied, enable Aside in System Settings → Privacy & Security → Screen & System Audio Recording. You can also import a screenshot." }
+            }
+        }
+    }
+    private func restoreAfterCapture(_ windows: [NSWindow], activate: Bool) {
+        for window in windows { window.orderBack(nil) }
+        if activate, let window = windows.last {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
         }
     }
     func copyNote(_ item: Capture) {

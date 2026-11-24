@@ -1,76 +1,103 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
-@main struct AsideApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var store = LibraryStore()
-    var body: some Scene {
-        WindowGroup("Aside", id: "library") {
-            LibraryView(store: store).onAppear { delegate.configure(store: store) }
-        }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1040, height: 860)
-        .commands {
-            CommandGroup(after: .newItem) {
-                Button("Capture region") { store.captureRegion() }
-                Button("Annotate latest screenshot") { store.latestScreenshot() }
-                Button("Import screenshot…") { store.importImage() }.keyboardShortcut("i")
-            }
-        }
-        MenuBarExtra { MenuContent(store: store) } label: {
-            AsideMark().frame(width: 18, height: 18).accessibilityLabel("Aside")
-        }
-        Settings { SettingsView() }
+@main enum AsideApp {
+    @MainActor static func main() {
+        let application = NSApplication.shared
+        let delegate = AppDelegate()
+        application.delegate = delegate
+        application.run()
+        withExtendedLifetime(delegate) {}
     }
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+    let store = LibraryStore()
     private let shortcuts = GlobalShortcuts()
     private var panels: CapturePanelController?
-    private var store: LibraryStore?
+    private var shelf: ShelfWindowController?
+    private var settings: NSWindowController?
+    private var statusBar: StatusBarController?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-    }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard panels?.keepBeforeQuit() != false else { panels?.focus(); return .terminateCancel }
-        return .terminateNow
-    }
-    func configure(store: LibraryStore) {
-        guard panels == nil else { return }
-        self.store = store
         let panels = CapturePanelController(store: store)
         self.panels = panels
+        shelf = ShelfWindowController(store: store)
         store.showComposer = { [weak panels] item in panels?.show(item) }
         store.focusComposer = { [weak panels] in panels?.focus() }
         store.previewImage = { [weak panels] url in panels?.showImage(url) }
+        store.presentLibrary = { [weak self] in self?.openShelf() }
+        store.presentSettings = { [weak self] in self?.openSettings() }
+        statusBar = StatusBarController(actions: .init(
+            openShelf: { [weak self] in self?.openShelf() },
+            capture: { [weak self] in self?.store.captureRegion() },
+            annotateLatest: { [weak self] in self?.annotateLatest() },
+            importImage: { [weak self] in self?.importImage() },
+            settings: { [weak self] in self?.openSettings() },
+            quit: { NSApp.terminate(nil) }
+        ))
+        NSApp.mainMenu = makeMainMenu()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(appActivated(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        shortcuts.action = { [weak store] id in
-            guard let store else { return }
-            if id == 1 { store.captureRegion() }
-            else { store.latestScreenshot(); if store.error != nil { store.presentLibrary?() } }
+        shortcuts.action = { [weak self] id in
+            if id == 1 { self?.store.captureRegion() } else { self?.annotateLatest() }
         }
-        if !shortcuts.register() { store.error = "A global shortcut is already in use. You can still capture and annotate from the menu bar." }
+        if !shortcuts.register() { store.error = "A global shortcut is already in use. Capture is still available from the Aside menu bar icon." }
+        openShelf()
     }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { openShelf(); return false }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !store.capturing else { return .terminateCancel }
+        guard panels?.keepBeforeQuit() != false else { panels?.focus(); return .terminateCancel }
+        return .terminateNow
+    }
+    @objc func openShelf() { shelf?.show() }
+    @objc private func capture() { store.captureRegion() }
+    @objc private func annotateLatest() { store.latestScreenshot(); showAnyError() }
+    @objc private func importImage() { store.importImage(); showAnyError() }
+    @objc private func openSettings() {
+        if settings == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 510, height: 390), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.title = "Aside Settings"; window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: SettingsView())
+            window.center()
+            settings = NSWindowController(window: window)
+        }
+        settings?.showWindow(nil)
+        settings?.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    private func showAnyError() { if store.error != nil { openShelf() } }
+    @objc private func quit() { NSApp.terminate(nil) }
     @objc private func appActivated(_ notification: Notification) {
         guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               application.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
-        store?.lastExternalApplication = application
+        store.lastExternalApplication = application
     }
-}
-
-struct MenuContent: View {
-    let store: LibraryStore
-    @Environment(\.openWindow) private var openWindow
-    var body: some View {
-        Button("Capture region     ⇧⌘2") { store.captureRegion() }
-        Button("Annotate latest    ⇧⌘1") { store.latestScreenshot(); if store.error != nil { store.presentLibrary?() } }
-        Button("Import screenshot…") { store.importImage() }
-        Divider()
-        Button("Open shelf") { openWindow(id: "library"); NSApp.activate(ignoringOtherApps: true) }
-        SettingsLink()
-        Divider()
-        Button("Quit Aside") { NSApp.terminate(nil) }.keyboardShortcut("q")
+    private func makeMainMenu() -> NSMenu {
+        let main = NSMenu()
+        let appItem = NSMenuItem(title: "Aside", action: nil, keyEquivalent: ""); main.addItem(appItem)
+        let app = NSMenu(title: "Aside"); appItem.submenu = app
+        app.addItem(item("Open shelf", action: #selector(openShelf), key: "o"))
+        app.addItem(item("Settings…", action: #selector(openSettings), key: ","))
+        app.addItem(.separator())
+        app.addItem(item("Quit Aside", action: #selector(quit), key: "q"))
+        let fileItem = NSMenuItem(title: "File", action: nil, keyEquivalent: ""); main.addItem(fileItem)
+        let file = NSMenu(title: "File"); fileItem.submenu = file
+        file.addItem(item("Import screenshot…", action: #selector(importImage), key: "i"))
+        file.addItem(item("Capture region", action: #selector(capture)))
+        file.addItem(item("Annotate latest screenshot", action: #selector(annotateLatest)))
+        file.addItem(.separator())
+        file.addItem(NSMenuItem(title: "Close window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: ""); main.addItem(editItem)
+        let edit = NSMenu(title: "Edit"); editItem.submenu = edit
+        for (title, action, key) in [("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+            edit.addItem(NSMenuItem(title: title, action: Selector(action), keyEquivalent: key))
+        }
+        return main
+    }
+    private func item(_ title: String, action: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key); item.target = self; return item
     }
 }
