@@ -10,7 +10,7 @@ Requires macOS 14 or newer and the Swift 6 toolchain (Xcode).
 ./script/build_and_run.sh
 ```
 
-The Codex Run action runs the same script. The built app is `dist/Aside.app`; it is locally ad-hoc signed. Closing the Shelf leaves the menu bar app running. Quit from the menu bar or press Command-Q.
+The Codex Run action runs the same script. The built app is `dist/Aside.app`; it is locally ad-hoc signed. Aside stays running in both the menu bar and Dock. Click its geometric icon in the top-right menu bar and choose Open shelf. Closing the Shelf does not quit Aside; the menu item and clicking the Dock icon both reopen it. Quit from the Aside menu or press Command-Q while Aside is active.
 
 ## Workflow
 
@@ -35,7 +35,7 @@ swift test
 ./script/build_and_run.sh --verify
 ```
 
-Tests cover note/archive persistence, corrupt index protection, export contents, and failed-export cleanup. Build script also accepts `--debug`, `--logs`, and `--telemetry`.
+Tests cover persistence and exports plus real AppKit lifecycle integration: menu-item dispatch, icon rasterization, hide/close/reopen, keyboard save, repeated capture cycles, cancellation, and capture failure. Screenshot selection is injected in automated tests, so no OS screen permission is required by the test suite. Build script also accepts `--debug`, `--logs`, and `--telemetry`.
 
 ## Icon
 

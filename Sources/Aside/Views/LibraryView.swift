@@ -7,7 +7,6 @@ struct LibraryView: View {
     @State private var query = ""
     @State private var filter = ShelfFilter.inbox
     @State private var contentWidth: CGFloat = 900
-    @Environment(\.openWindow) private var openWindow
     private enum ShelfFilter: String, CaseIterable { case inbox = "Inbox", all = "All captures", archive = "Archive" }
     private var items: [Capture] {
         store.captures.filter { item in
@@ -41,7 +40,6 @@ struct LibraryView: View {
         .clipShape(.rect(cornerRadius: 34))
         .background { ShelfWindowStyle() }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
-        .onAppear { store.presentLibrary = { openWindow(id: "library"); NSApp.activate(ignoringOtherApps: true) } }
         .alert("Something needs attention", isPresented: Binding(get: { store.error != nil && store.draft == nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
         } message: { Text(store.error ?? "") }
@@ -72,7 +70,7 @@ struct LibraryView: View {
                 Button("Capture region") { store.captureRegion() }
                 Button("Annotate latest screenshot") { store.latestScreenshot() }
                 Divider()
-                SettingsLink()
+                Button("Settings…") { store.presentSettings?() }
                 Button("Close shelf") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
             } label: { Image(systemName: "plus").font(.system(size: 17, weight: .light)).frame(width: 32, height: 32) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Capture and shelf actions")

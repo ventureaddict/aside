@@ -3,8 +3,7 @@ set -euo pipefail
 MODE="${1:-run}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
-pkill -x Unfiltered >/dev/null 2>&1 || true
-pkill -x Aside >/dev/null 2>&1 || true
+swift "$ROOT_DIR/script/stop_app.swift"
 swift build
 APP_BUNDLE="$ROOT_DIR/dist/Aside.app"
 mkdir -p "$APP_BUNDLE/Contents/MacOS"

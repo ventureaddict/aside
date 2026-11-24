@@ -16,6 +16,7 @@ import AsideCore
         if panel?.isVisible == true { focus(); return }
         store.draft = item
         let panel = CapturePanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 410), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.onFinish = { [weak self] later in self?.finish(later: later) }
         panel.title = "Aside Capture"
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
         panel.isFloatingPanel = true; panel.hidesOnDeactivate = false
@@ -28,6 +29,13 @@ import AsideCore
         focus()
     }
 
+    func shutdown() {
+        toastTask?.cancel()
+        panel?.orderOut(nil)
+        toast?.orderOut(nil)
+        preview?.close()
+    }
+
     func focus() {
         // A nonactivating key panel accepts text without bringing the Shelf forward.
         panel?.makeKeyAndOrderFront(nil)
@@ -38,7 +46,7 @@ import AsideCore
         return store.finishDraft()
     }
 
-    private func finish(later: Bool) {
+    func finish(later: Bool) {
         guard let item = store.draft else { return }
         guard store.finishDraft() else {
             if let panel { panel.contentView?.layoutSubtreeIfNeeded(); position(panel, margin: 30) }
@@ -100,8 +108,23 @@ import AsideCore
 }
 
 private final class CapturePanel: NSPanel {
+    var onFinish: ((Bool) -> Void)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    override func performClose(_ sender: Any?) { onFinish?(true) }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if modifiers == .command && [UInt16(36), UInt16(76)].contains(event.keyCode) {
+            onFinish?(false); return true
+        }
+        if modifiers == .command && event.charactersIgnoringModifiers?.lowercased() == "w" {
+            onFinish?(true); return true
+        }
+        if modifiers.isEmpty && event.keyCode == 53 && !((firstResponder as? NSTextView)?.hasMarkedText() ?? false) {
+            onFinish?(true); return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 private final class PassivePanel: NSPanel {
     override var canBecomeKey: Bool { false }
