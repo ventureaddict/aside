@@ -12,7 +12,11 @@ public struct Capture: Codable, Identifiable, Equatable, Sendable {
         self.id = id; self.createdAt = createdAt; self.source = source; self.imageName = imageName
         self.title = title; self.note = note; self.archived = archived
     }
-    public var displayTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Untitled thought" : title }
+    public var displayTitle: String {
+        if !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return title }
+        let firstLine = note.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines).first ?? ""
+        return firstLine.isEmpty ? "Screenshot" : String(firstLine.prefix(80))
+    }
     public var markdown: String {
         "# \(displayTitle)\n\nCaptured: \(createdAt.formatted(.iso8601))\nSource: \(source)\n\n\(note)\n\n![Screenshot](screenshot.png)\n"
     }

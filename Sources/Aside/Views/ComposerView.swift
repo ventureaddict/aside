@@ -2,37 +2,69 @@ import SwiftUI
 import AsideCore
 
 struct ComposerView: View {
-    let store: LibraryStore
-    @State var item: Capture
-    @Environment(\.dismiss) private var dismiss
+    @Bindable var store: LibraryStore
+    let finish: (Bool) -> Void
     @FocusState private var noteFocused: Bool
-    @State private var failure: String?
+    private var note: Binding<String> {
+        Binding(get: { store.draft?.note ?? "" }, set: { store.draft?.note = $0 })
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("What did you notice?").font(.system(size: 23, weight: .semibold))
-                    Text("Rough thoughts welcome. You can make sense of them later.").font(.callout).foregroundStyle(.secondary)
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                AsideMark().frame(width: 24, height: 24)
+                Text("Aside").font(.system(size: 15, weight: .medium))
                 Spacer()
-                Image(systemName: "waveform").font(.title2).foregroundStyle(.secondary).help("Use your usual Wispr Flow shortcut in the note field")
+                Menu {
+                    if let item = store.draft {
+                        Button("Copy screenshot") { store.copyImage(item) }
+                        Button("Copy annotation") { store.copyNote(item) }
+                        Button("Export bundle…") { store.export(item) }
+                    }
+                } label: { Image(systemName: "ellipsis").frame(width: 25, height: 25) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("Capture actions")
+                Button { finish(true) } label: {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).frame(width: 28, height: 28)
+                }.buttonStyle(.plain).keyboardShortcut("w").accessibilityLabel("Keep for later").help("Keep screenshot and thought for later (Esc)")
+            }.padding(.bottom, 19)
+            if let item = store.draft {
+                HStack(spacing: 14) {
+                    Button { store.previewImage?(store.imageURL(item)) } label: {
+                        ScreenshotView(url: store.imageURL(item)).frame(width: 85, height: 66)
+                            .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
+                            .clipShape(.rect(cornerRadius: 13))
+                    }.buttonStyle(.plain).accessibilityLabel("Preview captured screenshot")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Screenshot captured").font(.system(size: 13, weight: .medium))
+                        Text(item.source).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }.padding(.bottom, 20)
+                ZStack(alignment: .topLeading) {
+                    if item.note.isEmpty {
+                        Text("What did you notice?").font(.system(size: 16)).foregroundStyle(.secondary)
+                            .padding(.leading, 5).padding(.top, 8).allowsHitTesting(false)
+                    }
+                    TextEditor(text: note).font(.system(size: 16)).lineSpacing(5)
+                        .scrollContentBackground(.hidden).focused($noteFocused)
+                        .accessibilityLabel("Your thought")
+                }.frame(height: 165)
             }
-            ScreenshotView(url: store.imageURL(item)).frame(maxWidth: .infinity).frame(height: 240).padding(12).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-            TextField("Give it a title (optional)", text: $item.title).textFieldStyle(.plain).font(.system(size: 18, weight: .medium)).accessibilityLabel("Thought title")
-            ZStack(alignment: .topLeading) {
-                if item.note.isEmpty { Text("What’s happening here? What do you want to come back to?").foregroundStyle(.secondary).padding(.top, 8).padding(.leading, 5).allowsHitTesting(false) }
-                TextEditor(text: $item.note).scrollContentBackground(.hidden).font(.system(size: 14)).focused($noteFocused).accessibilityLabel("Annotation")
-            }.frame(minHeight: 130).padding(8).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
-            if let failure { Text(failure).font(.caption).foregroundStyle(.red) }
-            HStack {
-                Text("Type or dictate with Wispr Flow").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save thought") {
-                    if store.save(item) { dismiss() }
-                    else { failure = store.error; store.error = nil }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
+            if let error = store.error {
+                Text(error).font(.system(size: 11)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
             }
-        }.padding(26).frame(width: 650).onAppear { noteFocused = true }
+            HStack(spacing: 10) {
+                Label("Use your Wispr shortcut", systemImage: "mic").font(.system(size: 11)).foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                Button { finish(false) } label: {
+                    HStack(spacing: 10) { Text("Save & return"); Text("⌘ ↵").opacity(0.6).font(.system(size: 10)) }
+                }.buttonStyle(PillButtonStyle(prominent: true)).keyboardShortcut(.return, modifiers: .command)
+            }.padding(.top, 20)
+        }
+        .padding(24).frame(width: 460)
+        .background { FrostedSurface().ignoresSafeArea() }
+        .clipShape(.rect(cornerRadius: 32))
+        .defaultFocus($noteFocused, true)
+        .onExitCommand { finish(true) }
+        .task { await Task.yield(); noteFocused = true }
     }
 }
