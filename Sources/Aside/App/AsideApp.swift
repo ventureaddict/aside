@@ -29,6 +29,7 @@ import SwiftUI
         store.previewImage = { [weak panels] url in panels?.showImage(url) }
         store.presentLibrary = { [weak self] in self?.openShelf() }
         store.presentSettings = { [weak self] in self?.openSettings() }
+        store.relaunch = { [weak self] in self?.relaunch() }
         statusBar = StatusBarController(actions: .init(
             openShelf: { [weak self] in self?.openShelf() },
             capture: { [weak self] in self?.store.captureRegion() },
@@ -68,12 +69,21 @@ import SwiftUI
         settings?.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
+    private func relaunch() {
+        guard !store.capturing, panels?.keepBeforeQuit() != false else { panels?.focus(); return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        // The bundle path is a positional argument, never interpolated into shell code.
+        process.arguments = ["-c", #"sleep 1; exec /usr/bin/open -n "$1""#, "aside-relaunch", Bundle.main.bundleURL.path]
+        do { try process.run(); NSApp.terminate(nil) }
+        catch { store.error = "Aside could not relaunch. Quit and reopen it from Finder."; openShelf() }
+    }
     private func showAnyError() { if store.error != nil { openShelf() } }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func appActivated(_ notification: Notification) {
-        guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              application.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
-        store.lastExternalApplication = application
+        guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+        if application.bundleIdentifier == Bundle.main.bundleIdentifier { store.refreshScreenAccess() }
+        else { store.lastExternalApplication = application }
     }
     private func makeMainMenu() -> NSMenu {
         let main = NSMenu()

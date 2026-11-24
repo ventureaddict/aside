@@ -10,11 +10,11 @@ Requires macOS 14 or newer and the Swift 6 toolchain (Xcode).
 ./script/build_and_run.sh
 ```
 
-The Codex Run action runs the same script. The built app is `dist/Aside.app`; it is locally ad-hoc signed. Aside stays running in both the menu bar and Dock. Click its geometric icon in the top-right menu bar and choose Open shelf. Closing the Shelf does not quit Aside; the menu item and clicking the Dock icon both reopen it. Quit from the Aside menu or press Command-Q while Aside is active.
+The Codex Run action runs the same script. The built app is `dist/Aside.app`; the build script reuses a single existing Apple Development identity when available. Set `ASIDE_SIGNING_IDENTITY` explicitly if you have multiple identities. Without one, it falls back to ad-hoc signing with a warning that screen access may need reauthorizing after rebuilds. No signing identities are created or modified. Aside stays running in both the menu bar and Dock. Click its geometric icon in the top-right menu bar and choose Open shelf. Closing the Shelf does not quit Aside; the menu item and clicking the Dock icon both reopen it. Quit from the Aside menu or press Command-Q while Aside is active.
 
 ## Workflow
 
-- **Shift-Command-2**: select a screen region, then annotate it. macOS may request Screen Recording permission for capture. Escape cancels selection.
+- **Shift-Command-2**: select a screen region, then annotate it. Aside requests Screen Recording permission before hiding the Shelf. If access is missing, an inline notice opens the correct System Settings pane and offers retry, safe relaunch, or import. Enable Aside there and relaunch if macOS requests it. Escape cancels selection after access is granted.
 - **Shift-Command-1**: annotate the latest image in your screenshot folder. Settings lets you choose the folder. The default is the macOS screenshot location, falling back to Desktop. This chooses the most recently modified supported image, regardless of filename. Reusing the same image reopens its existing thought.
 - **Command-I**, Import, or drag an image file into the library: add an existing screenshot.
 - The screenshot opens in a separate floating capture panel. Type in the focused annotation field, or use your usual Wispr Flow shortcut. **Command-Return** saves and returns you to the previous app. **Escape** or **Command-W** keeps the unfinished thought for later and dismisses the panel. A brief confirmation offers Edit. No title is required. A failed save leaves the panel and thought intact.

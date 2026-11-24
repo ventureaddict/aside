@@ -18,6 +18,7 @@ struct LibraryView: View {
         VStack(spacing: 0) {
             header
             filters
+            if store.screenAccessRequired { ScreenAccessNotice(store: store) }
             if items.isEmpty { emptyState }
             else {
                 ScrollView {
