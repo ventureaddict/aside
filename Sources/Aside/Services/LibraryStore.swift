@@ -7,6 +7,9 @@ import AsideCore
     var error: String?
     var notice: String?
     var draft: Capture?
+    var screenAccessRequired = false
+    var relaunch: (() -> Void)?
+    @ObservationIgnored private let screenAccess: any ScreenCaptureAuthorizing
     var capturing = false
     var ready = false
     var presentLibrary: (() -> Void)?
@@ -19,7 +22,8 @@ import AsideCore
     @ObservationIgnored var returnToApplication: NSRunningApplication?
     @ObservationIgnored var lastExternalApplication: NSRunningApplication?
     let disk: LibraryDisk
-    init(root suppliedRoot: URL? = nil, screenshotCapture: any ScreenshotCapturing = SystemScreenshotCapture()) {
+    init(root suppliedRoot: URL? = nil, screenshotCapture: any ScreenshotCapturing = SystemScreenshotCapture(), screenAccess: any ScreenCaptureAuthorizing = SystemScreenCaptureAccess()) {
+        self.screenAccess = screenAccess
         self.screenshotCapture = screenshotCapture
         let root = suppliedRoot ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Aside")
         disk = LibraryDisk(root: root)
@@ -109,6 +113,13 @@ import AsideCore
     func captureRegion() {
         guard draft == nil else { focusComposer?(); return }
         guard !capturing, ready else { return }
+        guard screenAccess.hasAccess() || screenAccess.requestAccess() else {
+            screenAccessRequired = true
+            error = nil
+            presentLibrary?()
+            return
+        }
+        screenAccessRequired = false
         capturing = true
         error = nil
         rememberReturnTarget()
@@ -129,6 +140,10 @@ import AsideCore
                 if draft == nil { restoreAfterCapture(visibleWindows, activate: wasActive); presentLibrary?() }
             case .cancelled:
                 restoreAfterCapture(visibleWindows, activate: wasActive)
+            case .permissionRequired:
+                restoreAfterCapture(visibleWindows, activate: wasActive)
+                screenAccessRequired = true
+                presentLibrary?()
             case .failed(let message):
                 restoreAfterCapture(visibleWindows, activate: wasActive)
                 error = message
@@ -142,6 +157,15 @@ import AsideCore
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+    func openScreenAccessSettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") else { return }
+        if !NSWorkspace.shared.open(url) {
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
+        }
+    }
+    func refreshScreenAccess() {
+        if screenAccess.hasAccess() { screenAccessRequired = false }
     }
     func copyNote(_ item: Capture) {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(item.note, forType: .string); notice = "Annotation copied"

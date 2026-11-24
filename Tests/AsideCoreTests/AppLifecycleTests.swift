@@ -79,7 +79,7 @@ final class AppLifecycleTests: XCTestCase {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = LibraryStore(root: root, screenshotCapture: CancelledCapture())
+        let store = LibraryStore(root: root, screenshotCapture: CancelledCapture(), screenAccess: AllowedScreenAccess())
         let shelf = ShelfWindowController(store: store)
         defer { shelf.window.close() }
         shelf.show(activate: false)
@@ -99,7 +99,7 @@ final class AppLifecycleTests: XCTestCase {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = LibraryStore(root: root, screenshotCapture: FailedCapture())
+        let store = LibraryStore(root: root, screenshotCapture: FailedCapture(), screenAccess: AllowedScreenAccess())
         let shelf = ShelfWindowController(store: store)
         defer { shelf.window.close() }
         var reported = false
@@ -120,7 +120,7 @@ final class AppLifecycleTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        let store = LibraryStore(root: root, screenshotCapture: CompletedCapture(png: png))
+        let store = LibraryStore(root: root, screenshotCapture: CompletedCapture(png: png), screenAccess: AllowedScreenAccess())
         let controller = CapturePanelController(store: store)
         defer { controller.shutdown() }
         store.showComposer = { controller.show($0) }
@@ -161,4 +161,9 @@ private struct CompletedCapture: ScreenshotCapturing {
 
 private struct FailedCapture: ScreenshotCapturing {
     func capture(to url: URL) async -> ScreenshotCaptureResult { .failed("Screen access is unavailable.") }
+}
+
+private struct AllowedScreenAccess: ScreenCaptureAuthorizing {
+    func hasAccess() -> Bool { true }
+    func requestAccess() -> Bool { true }
 }

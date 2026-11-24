@@ -23,3 +23,9 @@ User reported that capture made the app disappear and the menu bar entry was mis
 Expanded native integration coverage is recorded in docs/QA.md. Live UI inspection remains limited by the inspector connection, independently of the passing AppKit tests.
 
 Final QA: 12 tests pass, including six native AppKit integration cases. The fixed bundle builds and launches. The Run script now asks Aside to quit safely instead of using pkill. Live inspector inventory sees Aside running; attaching still expires, so physical menu bar placement and real Wispr/Screen Recording interaction remain explicitly unverified.
+
+## Screen-access error follow-up
+
+The supplied screenshot showed a generic blocking screen-access error. PR #2 was confirmed merged before this branch. Aside now requests permission in its own process before hiding windows, separates permission recovery from operational errors, and offers Settings, retry, safe relaunch, and import actions. The system capture result can explicitly indicate permission recovery. Development signing now reuses the existing Apple Development certificate instead of generating a new ad-hoc identity on each build. No certificates, credential settings, or TCC records were created, reset, or modified.
+
+All 15 tests pass. The development-signed bundle launched; codesign verification with system-keychain access reports valid on disk and satisfies its certificate-based designated requirement. Live permission consent was not auto-granted or claimed verified.

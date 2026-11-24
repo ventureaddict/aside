@@ -26,7 +26,20 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <key>NSScreenCaptureUsageDescription</key><string>Capture the region you select and attach your thoughts.</string>
 </dict></plist>
 PLIST
-/usr/bin/codesign --force --sign - "$APP_BUNDLE"
+# Reuse an existing development identity so screen-access authorization can
+# recognize later builds. No certificates or keychain settings are created.
+ASIDE_BUILD_IDENTITY="${ASIDE_SIGNING_IDENTITY:-}"
+if [[ -z "$ASIDE_BUILD_IDENTITY" ]]; then
+  ASIDE_AVAILABLE_IDENTITIES="$(/usr/bin/security find-identity -v -p codesigning | /usr/bin/awk '/"Apple Development:/{print $2}')"
+  ASIDE_IDENTITY_COUNT="$(/usr/bin/printf '%s\n' "$ASIDE_AVAILABLE_IDENTITIES" | /usr/bin/awk 'NF{n++} END{print n+0}')"
+  if [[ "$ASIDE_IDENTITY_COUNT" == "1" ]]; then
+    ASIDE_BUILD_IDENTITY="$ASIDE_AVAILABLE_IDENTITIES"
+  else
+    ASIDE_BUILD_IDENTITY="-"
+    echo "Using ad-hoc signing; screen access may need authorizing after rebuilds. Set ASIDE_SIGNING_IDENTITY to an existing development identity for stable signing." >&2
+  fi
+fi
+/usr/bin/codesign --force --sign "$ASIDE_BUILD_IDENTITY" "$APP_BUNDLE"
 case "$MODE" in
  run) /usr/bin/open -n "$APP_BUNDLE" ;;
  --verify) /usr/bin/open -n "$APP_BUNDLE"; sleep 1; pgrep -x Aside >/dev/null ;;

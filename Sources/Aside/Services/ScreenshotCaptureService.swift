@@ -4,6 +4,7 @@ import CoreGraphics
 enum ScreenshotCaptureResult: Sendable {
     case captured
     case cancelled
+    case permissionRequired
     case failed(String)
 }
 
@@ -23,7 +24,7 @@ struct SystemScreenshotCapture: ScreenshotCapturing {
         if FileManager.default.fileExists(atPath: url.path) { return .captured }
         if status == -1 { return .failed("The macOS screenshot tool could not start. You can still import a screenshot.") }
         if status != 0 && !CGPreflightScreenCaptureAccess() {
-            return .failed("Screen access is unavailable. Enable Aside in System Settings → Privacy & Security → Screen & System Audio Recording, or import a screenshot.")
+            return .permissionRequired
         }
         return .cancelled
     }
