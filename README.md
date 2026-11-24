@@ -10,15 +10,15 @@ Requires macOS 14 or newer and the Swift 6 toolchain (Xcode).
 ./script/build_and_run.sh
 ```
 
-The Codex Run action runs the same script. The built app is `dist/Aside.app`; it is locally ad-hoc signed. Closing the library leaves the menu bar app running. Quit from the menu bar or press Command-Q.
+The Codex Run action runs the same script. The built app is `dist/Aside.app`; it is locally ad-hoc signed. Closing the Shelf leaves the menu bar app running. Quit from the menu bar or press Command-Q.
 
 ## Workflow
 
 - **Shift-Command-2**: select a screen region, then annotate it. macOS may request Screen Recording permission for capture. Escape cancels selection.
 - **Shift-Command-1**: annotate the latest image in your screenshot folder. Settings lets you choose the folder. The default is the macOS screenshot location, falling back to Desktop. This chooses the most recently modified supported image, regardless of filename. Reusing the same image reopens its existing thought.
 - **Command-I**, Import, or drag an image file into the library: add an existing screenshot.
-- Type in the focused annotation field, or use your usual Wispr Flow shortcut. **Command-Return** saves. A newly imported image is retained even if you cancel the annotation editor. Cancelling edits to an existing note discards those edits.
-- Search titles, annotations, and source app names. Archive thoughts when done; restore them from Archive.
+- The screenshot opens in a separate floating capture panel. Type in the focused annotation field, or use your usual Wispr Flow shortcut. **Command-Return** saves and returns you to the previous app. **Escape** or **Command-W** keeps the unfinished thought for later and dismisses the panel. A brief confirmation offers Edit. No title is required. A failed save leaves the panel and thought intact.
+- Browse larger screenshots and full annotations in the frosted Shelf. Search titles, annotations, and source app names. Click a card to edit, or right-click for copy, export, and archive actions. Restore archived captures from Archive.
 - Copy the screenshot or annotation separately. Copy image + context places PNG and text representations on the clipboard. The receiving app chooses which representation it accepts; it may paste only one.
 - Export bundle creates a new folder containing `screenshot.png` and `context.md`. Attach the image and paste the Markdown into Claude or another coding agent. Aside does not automatically send messages.
 
@@ -48,4 +48,4 @@ iconutil -c icns Assets/Aside.iconset -o Assets/Aside.icns
 
 ## Current limits
 
-No cloud, background folder watching, OCR, or direct agent integration. Shortcut combinations are currently fixed; conflicts are reported at launch. Live Wispr dictation and paste behavior in third-party chat apps require testing in those apps. Multiple library windows share the same store; avoid opening parallel editors for the same thought.
+No cloud, background folder watching, OCR, or direct agent integration. Shortcut combinations are currently fixed; conflicts are reported at launch. Live Wispr dictation and paste behavior in third-party chat apps require testing in those apps. Only one capture editor opens at a time, so another shortcut focuses the existing thought instead of replacing it.

@@ -1,69 +1,48 @@
+import AppKit
 import SwiftUI
 import AsideCore
 
 struct LibraryView: View {
     @Bindable var store: LibraryStore
     @State private var query = ""
-    @State private var section: String? = "inbox"
-    @State private var preview: Capture?
+    @State private var filter = ShelfFilter.inbox
+    @State private var contentWidth: CGFloat = 900
     @Environment(\.openWindow) private var openWindow
-    private var archived: Bool { section == "archive" }
+    private enum ShelfFilter: String, CaseIterable { case inbox = "Inbox", all = "All captures", archive = "Archive" }
     private var items: [Capture] {
-        store.captures.filter { $0.archived == archived && (query.isEmpty || "\($0.title) \($0.note) \($0.source)".localizedCaseInsensitiveContains(query)) }
+        store.captures.filter { item in
+            (filter == .all || item.archived == (filter == .archive)) &&
+            (query.isEmpty || "\(item.title) \(item.note) \(item.source)".localizedCaseInsensitiveContains(query))
+        }.sorted { $0.createdAt > $1.createdAt }
     }
     var body: some View {
-        NavigationSplitView {
-            VStack(alignment: .leading, spacing: 24) {
-                HStack(spacing: 10) {
-                    AsideMark().frame(width: 28, height: 28).foregroundStyle(.primary)
-                    Text("aside").font(.system(size: 21, weight: .semibold, design: .rounded))
-                }.padding(.horizontal, 18).padding(.top, 24)
-                List(selection: $section) {
-                    sidebarLabel("Inbox", icon: "tray", count: store.captures.filter { !$0.archived }.count).tag("inbox")
-                    sidebarLabel("Archive", icon: "archivebox", count: store.captures.filter(\.archived).count).tag("archive")
-                }.listStyle(.sidebar)
-                VStack(alignment: .leading, spacing: 12) {
-                    Label("Only on this Mac", systemImage: "internaldrive").font(.caption).foregroundStyle(.secondary)
-                    Divider()
-                    shortcut("Capture region", keys: "⇧⌘2")
-                    shortcut("Annotate latest", keys: "⇧⌘1")
-                    Text("A place for the things you notice along the way.")
-                        .font(.callout).foregroundStyle(.secondary).lineSpacing(3).padding(.top, 8)
-                }.padding(20)
-            }.navigationSplitViewColumnWidth(min: 205, ideal: 220, max: 260)
-        } detail: {
-            VStack(spacing: 0) {
-                header
-                Divider()
-                if items.isEmpty { emptyState }
-                else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 24) {
-                            ForEach(items) { item in
-                                CaptureCard(item: item, store: store, preview: { preview = item })
+        VStack(spacing: 0) {
+            header
+            filters
+            if items.isEmpty { emptyState }
+            else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 19) {
+                        Text(filter == .archive ? "Archived captures" : "Newest first")
+                            .font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 2)
+                        if contentWidth >= 740 {
+                            HStack(alignment: .top, spacing: 24) {
+                                column(Array(items.enumerated().filter { $0.offset.isMultiple(of: 2) }.map(\.element)))
+                                column(Array(items.enumerated().filter { !$0.offset.isMultiple(of: 2) }.map(\.element)))
                             }
-                        }.frame(maxWidth: 850).padding(28).frame(maxWidth: .infinity)
-                    }
+                        } else { column(items) }
+                    }.padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 28)
                 }
-                footer
             }
+            footer
         }
-        .frame(minWidth: 820, minHeight: 580)
-        .onAppear { store.presentLibrary = { openWindow(id: "library") } }
-        .toolbar {
-            ToolbarItemGroup {
-                Button { store.importImage() } label: { Label("Import", systemImage: "square.and.arrow.down") }.help("Import screenshot (⌘I)")
-                Button { store.captureRegion() } label: { Label("Capture", systemImage: "viewfinder") }.disabled(store.capturing)
-            }
-        }
-        .sheet(item: $store.draft) { item in ComposerView(store: store, item: item) }
-        .sheet(item: $preview) { item in
-            VStack(spacing: 16) {
-                ScreenshotView(url: store.imageURL(item)).frame(maxWidth: .infinity, maxHeight: .infinity)
-                Button("Close preview") { preview = nil }.keyboardShortcut(.cancelAction)
-            }.padding(20).frame(width: 900, height: 700)
-        }
-        .alert("Something needs attention", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
+        .frame(minWidth: 680, minHeight: 540)
+        .background { FrostedSurface().ignoresSafeArea() }
+        .clipShape(.rect(cornerRadius: 34))
+        .background { ShelfWindowStyle() }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
+        .onAppear { store.presentLibrary = { openWindow(id: "library"); NSApp.activate(ignoringOtherApps: true) } }
+        .alert("Something needs attention", isPresented: Binding(get: { store.error != nil && store.draft == nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
         } message: { Text(store.error ?? "") }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -76,52 +55,65 @@ struct LibraryView: View {
         }
     }
     private var header: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(archived ? "Filed away." : "A thought, captured.").font(.system(size: 28, weight: .semibold)).tracking(-0.6)
-                    Text(archived ? "Context you can always come back to." : "Keep your context. Stay with what you’re doing.")
-                        .font(.system(size: 13)).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button { store.latestScreenshot() } label: { Label("Annotate latest", systemImage: "square.and.pencil") }
-                    .controlSize(.large)
+        HStack(spacing: 22) {
+            HStack(spacing: 9) {
+                AsideMark().frame(width: 27, height: 27)
+                Text("Aside").font(.system(size: 18, weight: .medium)).tracking(-0.4)
             }
-            HStack {
+            HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Find a thought, app, or detail", text: $query).textFieldStyle(.plain)
-                if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Clear search") }
-            }.padding(10).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-        }.padding(28)
+                TextField("Search your captures…", text: $query).textFieldStyle(.plain).font(.system(size: 14))
+                if !query.isEmpty {
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear search")
+                }
+            }.padding(.horizontal, 16).padding(.vertical, 12).background(.primary.opacity(0.055), in: Capsule())
+            Menu {
+                Button("Import screenshot…") { store.importImage() }
+                Button("Capture region") { store.captureRegion() }
+                Button("Annotate latest screenshot") { store.latestScreenshot() }
+                Divider()
+                SettingsLink()
+                Button("Close shelf") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
+            } label: { Image(systemName: "plus").font(.system(size: 17, weight: .light)).frame(width: 32, height: 32) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Capture and shelf actions")
+        }.padding(.horizontal, 28).padding(.top, 26).padding(.bottom, 14)
+    }
+    private var filters: some View {
+        HStack(spacing: 7) {
+            ForEach(ShelfFilter.allCases, id: \.self) { option in
+                Button { filter = option } label: {
+                    Text(option.rawValue).font(.system(size: 12))
+                        .padding(.horizontal, 15).padding(.vertical, 8)
+                        .background(.primary.opacity(filter == option ? 0.09 : 0), in: Capsule())
+                }.buttonStyle(.plain).foregroundStyle(filter == option ? .primary : .secondary)
+                    .accessibilityAddTraits(filter == option ? .isSelected : [])
+            }
+            Spacer()
+            Text("\(items.count) \(items.count == 1 ? "capture" : "captures")").font(.system(size: 11)).foregroundStyle(.secondary)
+        }.padding(.horizontal, 28).padding(.bottom, 6)
+    }
+    private func column(_ captures: [Capture]) -> some View {
+        LazyVStack(spacing: 24) { ForEach(captures) { CaptureCard(item: $0, store: store) } }.frame(maxWidth: .infinity)
     }
     private var emptyState: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 17) {
             Spacer()
-            Image(systemName: query.isEmpty ? "viewfinder" : "magnifyingglass").font(.system(size: 42, weight: .ultraLight)).foregroundStyle(.secondary)
-            Text(query.isEmpty ? (archived ? "Nothing filed away yet" : "Catch your next thought") : "No matching thoughts").font(.title2).fontWeight(.medium)
-            Text(query.isEmpty ? "Capture a region or bring in a screenshot.\nAdd what you noticed, in your own words." : "Try a different word or check the archive.")
-                .multilineTextAlignment(.center).foregroundStyle(.secondary).lineSpacing(4)
-            if query.isEmpty && !archived {
-                HStack { Button("Capture region  ⇧⌘2") { store.captureRegion() }.buttonStyle(.borderedProminent)
-                    Button("Import screenshot…") { store.importImage() } }.controlSize(.large)
-                Text("Use Wispr Flow in the note field, just as you would anywhere else.").font(.caption).foregroundStyle(.secondary)
+            AsideMark().frame(width: 42, height: 42).foregroundStyle(.tertiary)
+            Text(query.isEmpty ? (filter == .archive ? "No archived captures" : "Your next thought starts here") : "No matching captures").font(.system(size: 20, weight: .medium))
+            if query.isEmpty && filter != .archive {
+                Text("Capture a screenshot. Keep the thought that goes with it.").foregroundStyle(.secondary)
+                Button("Import screenshot…") { store.importImage() }.buttonStyle(PillButtonStyle())
             }
             Spacer()
         }.frame(maxWidth: .infinity)
     }
     private var footer: some View {
-        HStack {
-            Text(store.notice ?? "\(items.count) \(items.count == 1 ? "thought" : "thoughts") · \(archived ? "Archived" : "Newest first")")
-                .lineLimit(1)
-            Spacer()
-            if store.notice != nil { Button { store.notice = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss message") }
-        }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 28).padding(.vertical, 12)
-    }
-    private func sidebarLabel(_ text: String, icon: String, count: Int) -> some View {
-        HStack { Label(text, systemImage: icon); Spacer(); Text("\(count)").monospacedDigit().foregroundStyle(.secondary) }
-            .padding(.vertical, 7)
-    }
-    private func shortcut(_ label: String, keys: String) -> some View {
-        HStack { Text(label); Spacer(); Text(keys).monospaced() }.font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 12) {
+            Text(store.notice ?? "Only on this Mac").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+            Spacer(minLength: 8)
+            Button { store.captureRegion() } label: { Label("Capture  ⇧⌘2", systemImage: "viewfinder") }
+                .buttonStyle(PillButtonStyle()).disabled(store.capturing)
+            Button("Annotate latest  ⇧⌘1") { store.latestScreenshot() }.buttonStyle(PillButtonStyle())
+        }.padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 24)
     }
 }
