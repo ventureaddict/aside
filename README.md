@@ -37,6 +37,18 @@ swift test
 
 Tests cover persistence and exports plus real AppKit lifecycle integration: menu-item dispatch, icon rasterization, hide/close/reopen, keyboard save, repeated capture cycles, cancellation, and capture failure. Screenshot selection is injected in automated tests, so no OS screen permission is required by the test suite. Build script also accepts `--debug`, `--logs`, and `--telemetry`.
 
+## CI
+
+GitHub Actions runs the macOS build and full test suite on pull requests and pushes to `main`. The workflow pins Xcode 16.4, treats compiler warnings as errors, checks shell syntax, and builds and validates an ad-hoc-signed app bundle. It can also be started manually from the Actions tab. Tests use injected screenshot capture and do not need Screen Recording permission.
+
+To build a bundle without stopping or launching Aside:
+
+```sh
+ASIDE_SIGNING_IDENTITY=- ASIDE_DIST_DIR=/tmp/aside-ci ./script/build_and_run.sh --build-only
+```
+
+`ASIDE_DIST_DIR` overrides the output folder; it defaults to `dist`. CI uses a temporary folder and needs no signing certificates or secrets.
+
 ## Icon
 
 An original three-part open-corner mark inspired by the supplied reference's monochrome geometric style. Source: `Assets/AsideMark.svg`. The application and menu bar use the same geometry. Rebuild PNG and ICNS assets after changing `script/generate_icon.swift`:

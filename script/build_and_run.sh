@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 MODE="${1:-run}"
+case "$MODE" in
+ run|--verify|--debug|--logs|--telemetry|--build-only) ;;
+ *) echo "usage: $0 [run|--verify|--debug|--logs|--telemetry|--build-only]" >&2; exit 2 ;;
+esac
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
-swift "$ROOT_DIR/script/stop_app.swift"
+if [[ "$MODE" != "--build-only" ]]; then
+  swift "$ROOT_DIR/script/stop_app.swift"
+fi
 swift build
-APP_BUNDLE="$ROOT_DIR/dist/Aside.app"
+APP_BUNDLE="${ASIDE_DIST_DIR:-$ROOT_DIR/dist}/Aside.app"
 mkdir -p "$APP_BUNDLE/Contents/MacOS"
 mkdir -p "$APP_BUNDLE/Contents/Resources"
 cp "$ROOT_DIR/Assets/Aside.icns" "$APP_BUNDLE/Contents/Resources/Aside.icns"
@@ -41,10 +47,10 @@ if [[ -z "$ASIDE_BUILD_IDENTITY" ]]; then
 fi
 /usr/bin/codesign --force --sign "$ASIDE_BUILD_IDENTITY" "$APP_BUNDLE"
 case "$MODE" in
+ --build-only) echo "Built $APP_BUNDLE" ;;
  run) /usr/bin/open -n "$APP_BUNDLE" ;;
  --verify) /usr/bin/open -n "$APP_BUNDLE"; sleep 1; pgrep -x Aside >/dev/null ;;
  --debug) lldb -- "$APP_BUNDLE/Contents/MacOS/Aside" ;;
  --logs) /usr/bin/open -n "$APP_BUNDLE"; /usr/bin/log stream --info --style compact --predicate 'process == "Aside"' ;;
  --telemetry) /usr/bin/open -n "$APP_BUNDLE"; /usr/bin/log stream --info --style compact --predicate 'subsystem == "com.jonbell.aside"' ;;
- *) echo "usage: $0 [run|--verify|--debug|--logs|--telemetry]" >&2; exit 2 ;;
 esac
